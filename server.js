@@ -1,6 +1,3 @@
-// NEXUS AI — Backend Proxy
-// API key sirf yahan server-side rehti hai, browser ko kabhi nahi dikhti.
-
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -12,8 +9,6 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.OPENROUTER_API_KEY;
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
-const APP_TITLE = process.env.APP_TITLE || 'NEXUS AI';
-const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
 
 if (!API_KEY) {
   console.error('❌ OPENROUTER_API_KEY missing. .env file check karein.');
@@ -21,32 +16,32 @@ if (!API_KEY) {
 }
 
 app.use(express.json({ limit: '2mb' }));
+// Yeh line 'public' folder ko frontend ke roop me serve karegi
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- Health check ----------
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, app: APP_TITLE, time: new Date().toISOString() });
+  res.json({ ok: true, app: process.env.APP_TITLE || 'NEXUS AI' });
 });
 
-// ---------- Models list (proxy) ----------
+// ---------- Models list ----------
 app.get('/api/models', async (req, res) => {
   try {
     const upstream = await fetch(`${OPENROUTER_BASE}/models`, {
       headers: {
         'Authorization': `Bearer ${API_KEY}`,
-        'HTTP-Referer': APP_URL,
-        'X-Title': APP_TITLE
+        'HTTP-Referer': process.env.APP_URL || `http://localhost:${PORT}`,
+        'X-Title': process.env.APP_TITLE || 'NEXUS AI'
       }
     });
     const data = await upstream.json();
     res.status(upstream.status).json(data);
   } catch (err) {
-    console.error('Models error:', err);
     res.status(502).json({ error: 'Upstream error', detail: err.message });
   }
 });
 
-// ---------- Chat completion (streaming proxy) ----------
+// ---------- Chat completion (Streaming) ----------
 app.post('/api/chat', async (req, res) => {
   try {
     const upstream = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
@@ -54,8 +49,8 @@ app.post('/api/chat', async (req, res) => {
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${API_KEY}`,
-        'HTTP-Referer': APP_URL,
-        'X-Title': APP_TITLE
+        'HTTP-Referer': process.env.APP_URL || `http://localhost:${PORT}`,
+        'X-Title': process.env.APP_TITLE || 'NEXUS AI'
       },
       body: JSON.stringify(req.body)
     });
@@ -66,7 +61,6 @@ app.post('/api/chat', async (req, res) => {
       return res.status(upstream.status).send(detail || upstream.statusText);
     }
 
-    // SSE streaming ko pipe karo
     res.status(200);
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -81,16 +75,11 @@ app.post('/api/chat', async (req, res) => {
     }
     res.end();
   } catch (err) {
-    console.error('Chat error:', err);
-    if (!res.headersSent) {
-      res.status(502).json({ error: 'Upstream error', detail: err.message });
-    } else {
-      res.end();
-    }
+    if (!res.headersSent) res.status(502).json({ error: err.message });
+    else res.end();
   }
 });
 
 app.listen(PORT, () => {
-  console.log(`✅ ${APP_TITLE} backend running: http://localhost:${PORT}`);
-  console.log(`   API key loaded: ${API_KEY.slice(0, 12)}…${API_KEY.slice(-4)}`);
-}); 
+  console.log(`✅ NEXUS AI backend running: http://localhost:${PORT}`);
+});
