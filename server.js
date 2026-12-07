@@ -93,4 +93,4 @@ app.post('/api/chat', async (req, res) => {
 app.listen(PORT, () => {
   console.log(`✅ ${APP_TITLE} backend running: http://localhost:${PORT}`);
   console.log(`   API key loaded: ${API_KEY.slice(0, 12)}…${API_KEY.slice(-4)}`);
-}); 
+});
