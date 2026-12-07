@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#090d18">
+  <meta name="description" content="NEXUS AI — your personal AI assistant.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <title>NEXUS AI</title>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><div class="brand-mark">N</div><div><strong>NEXUS</strong><small>ARTIFICIAL INTELLIGENCE</small></div></div>
+      <button class="new-chat" id="newChat">＋ <span>New chat</span></button>
+      <div class="side-label">RECENT CHATS</div>
+      <div id="history" class="history"></div>
+      <div class="sidebar-bottom"><span class="status-dot"></span><span id="connectionText">Checking connection…</span></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
+        <div class="mobile-brand">NEXUS <span>AI</span></div>
+        <div class="top-actions">
+          <select id="modelSelect" aria-label="Choose AI model"><option>Loading free models…</option></select>
+          <button class="icon-btn" id="themeBtn" aria-label="Toggle theme">☼</button>
+        </div>
+      </header>
+
+      <section class="chat-area" id="chatArea">
+        <div class="welcome" id="welcome">
+          <div class="orb"><span>✦</span></div>
+          <p class="eyebrow">YOUR INTELLIGENCE COMPANION</p>
+          <h1>Where should we<br><span>begin?</span></h1>
+          <p class="welcome-copy">Ask a question, explore an idea, or create something extraordinary.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="Explain a difficult topic in simple words."><b>✧ Learn something</b><small>Make complex topics simple</small></button>
+            <button class="suggestion" data-prompt="Help me brainstorm a creative project."><b>◇ Brainstorm ideas</b><small>Turn ideas into possibilities</small></button>
+            <button class="suggestion" data-prompt="Help me write clean, well-structured code."><b>⌘ Write code</b><small>Build and debug projects</small></button>
+            <button class="suggestion" data-prompt="Help me create a practical plan for my goal."><b>↗ Make a plan</b><small>Organize your next steps</small></button>
+          </div>
+        </div>
+        <div class="messages" id="messages" aria-live="polite"></div>
+      </section>
+
+      <footer class="composer-wrap">
+        <form class="composer" id="chatForm">
+          <textarea id="prompt" rows="1" maxlength="12000" placeholder="Message NEXUS AI…" aria-label="Message NEXUS AI"></textarea>
+          <div class="composer-tools">
+            <span class="hint" id="composerHint">AI can make mistakes. Verify important information.</span>
+            <div class="tool-buttons">
+              <button type="button" class="icon-btn" id="voiceBtn" title="Voice input" aria-label="Voice input">♩</button>
+              <button type="submit" class="send-btn" id="sendBtn" aria-label="Send message">↑</button>
+            </div>
+          </div>
+        </form>
+        <div class="footer-note">Powered by OpenRouter · Your API key stays on the server</div>
+      </footer>
+    </main>
+  </div>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
