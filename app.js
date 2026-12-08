@@ -1,13 +1,12 @@
 /* ============================================================
-   NEXUS AI - MAIN BRAIN (app.js)
-   Yahan API call, history, aur pura logic hai.
+   NEXUS AI - GEMINI BRAIN (app.js)
 ============================================================ */
 
-// ⚠️ YAHAN APNI GROQ API KEY DAALEIN (gsk_...)
-const GROQ_API_KEY = 'YOUR_GROQ_API_KEY_HERE'; 
+// ⚠️ YAHAN APNI GOOGLE GEMINI API KEY DAALEIN (AIzaSy...)
+const GEMINI_API_KEY = 'YOUR_GEMINI_API_KEY_HERE'; 
 
-const API_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
-const MODEL_NAME = 'llama-3.3-70b-versatile'; 
+// Gemini API endpoint (Streaming)
+const API_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:streamGenerateContent?alt=sse';
 const SYSTEM_PROMPT = 'You are NEXUS AI, an intelligent and helpful assistant. Always answer in clean markdown format.';
 
 let chats = JSON.parse(localStorage.getItem('nexus_chats')) || [];
@@ -15,7 +14,6 @@ let currentChatId = localStorage.getItem('nexus_current_id') || null;
 let isGenerating = false;
 let abortController = null;
 
-// DOM Elements
 const $ = (id) => document.getElementById(id);
 const messagesEl = $('messages');
 const welcomeScreen = $('welcomeScreen');
@@ -43,9 +41,7 @@ function scrollToBottom() {
     chatContainer.scrollTop = chatContainer.scrollHeight;
 }
 
-function toggleSidebar() { 
-    $('sidebar').classList.toggle('open'); 
-}
+function toggleSidebar() { $('sidebar').classList.toggle('open'); }
 
 function toggleTheme() {
     const html = document.documentElement;
@@ -62,7 +58,7 @@ function useSuggestion(el) {
 }
 
 /* ============================================================
-   CHAT HISTORY LOGIC
+   CHAT HISTORY
 ============================================================ */
 function saveChats() {
     localStorage.setItem('nexus_chats', JSON.stringify(chats));
@@ -71,17 +67,10 @@ function saveChats() {
 
 function startNewChat() {
     if (isGenerating && abortController) abortController.abort();
-    
-    const newChat = {
-        id: Date.now().toString(),
-        title: 'New Chat',
-        messages: []
-    };
+    const newChat = { id: Date.now().toString(), title: 'New Chat', messages: [] };
     chats.unshift(newChat);
     currentChatId = newChat.id;
-    saveChats();
-    renderChatList();
-    renderMessages();
+    saveChats(); renderChatList(); renderMessages();
     $('sidebar').classList.remove('open');
     userInput.focus();
 }
@@ -89,9 +78,7 @@ function startNewChat() {
 function loadChat(id) {
     if (isGenerating && abortController) abortController.abort();
     currentChatId = id;
-    saveChats();
-    renderChatList();
-    renderMessages();
+    saveChats(); renderChatList(); renderMessages();
     $('sidebar').classList.remove('open');
 }
 
@@ -99,12 +86,8 @@ function deleteChat(id, event) {
     event.stopPropagation();
     if(!confirm('Delete this chat?')) return;
     chats = chats.filter(c => c.id !== id);
-    if (currentChatId === id) {
-        currentChatId = chats.length > 0 ? chats[0].id : null;
-    }
-    saveChats();
-    renderChatList();
-    renderMessages();
+    if (currentChatId === id) currentChatId = chats.length > 0 ? chats[0].id : null;
+    saveChats(); renderChatList(); renderMessages();
 }
 
 function renderChatList() {
@@ -128,16 +111,12 @@ function renderChatList() {
 function renderMessages() {
     messagesEl.innerHTML = '';
     const chat = chats.find(c => c.id === currentChatId);
-    
     if (!chat || chat.messages.length === 0) {
         welcomeScreen.style.display = 'block';
         return;
     }
-    
     welcomeScreen.style.display = 'none';
-    chat.messages.forEach((msg, index) => {
-        messagesEl.appendChild(createMessageElement(msg, index));
-    });
+    chat.messages.forEach((msg, index) => messagesEl.appendChild(createMessageElement(msg, index)));
     scrollToBottom();
 }
 
@@ -145,18 +124,12 @@ function createMessageElement(msg, index) {
     const isUser = msg.role === 'user';
     const wrapper = document.createElement('div');
     wrapper.className = 'message-wrapper';
-    
     wrapper.innerHTML = `
         <div class="avatar ${isUser ? 'user' : 'ai'}">${isUser ? 'U' : '✦'}</div>
-        <div class="message-content">
-            ${isUser ? escapeHtml(msg.content) : marked.parse(msg.content)}
-        </div>
+        <div class="message-content">${isUser ? escapeHtml(msg.content) : marked.parse(msg.content)}</div>
     `;
-    
     if(!isUser) {
-        wrapper.querySelectorAll('pre code').forEach(block => {
-            hljs.highlightElement(block);
-        });
+        wrapper.querySelectorAll('pre code').forEach(block => hljs.highlightElement(block));
     }
     return wrapper;
 }
@@ -168,50 +141,39 @@ function escapeHtml(text) {
 }
 
 /* ============================================================
-   AI RESPONSE LOGIC (STREAMING)
+   GEMINI API LOGIC
 ============================================================ */
 async function sendMessage() {
     const text = userInput.value.trim();
     if (!text || isGenerating) return;
     
-    if (GROQ_API_KEY === 'YOUR_GROQ_API_KEY_HERE') {
-        alert('⚠️ Code me apni Groq API Key daalein!\n\nFree key yahan se lein: https://console.groq.com/keys');
+    if (GEMINI_API_KEY === 'YOUR_GEMINI_API_KEY_HERE') {
+        alert('⚠️ Code me apni Google Gemini API Key daalein!\n\nFree key yahan se lein: https://aistudio.google.com/app/apikey');
         return;
     }
 
     let chat = chats.find(c => c.id === currentChatId);
-    if (!chat) {
-        startNewChat();
-        chat = chats[0];
-    }
+    if (!chat) { startNewChat(); chat = chats[0]; }
 
     if (chat.messages.length === 0) {
         chat.title = text.substring(0, 30) + (text.length > 30 ? '...' : '');
         renderChatList();
     }
 
-    // Add User Msg
     chat.messages.push({ role: 'user', content: text });
-    userInput.value = '';
-    userInput.style.height = 'auto';
-    sendBtn.disabled = true;
+    userInput.value = ''; userInput.style.height = 'auto'; sendBtn.disabled = true;
     welcomeScreen.style.display = 'none';
     
     messagesEl.innerHTML = '';
     chat.messages.forEach((m, i) => messagesEl.appendChild(createMessageElement(m, i)));
-    scrollToBottom();
-    saveChats();
+    scrollToBottom(); saveChats();
 
-    // Start AI Msg
     isGenerating = true;
     abortController = new AbortController();
     
     const aiWrapper = document.createElement('div');
     aiWrapper.className = 'message-wrapper';
-    aiWrapper.innerHTML = `
-        <div class="avatar ai">✦</div>
-        <div class="message-content"></div>
-    `;
+    aiWrapper.innerHTML = `<div class="avatar ai">✦</div><div class="message-content"></div>`;
     messagesEl.appendChild(aiWrapper);
     scrollToBottom();
     
@@ -221,22 +183,28 @@ async function sendMessage() {
     let fullResponse = '';
 
     try {
-        const history = chat.messages.map(m => ({ role: m.role, content: m.content }));
-        history.unshift({ role: 'system', content: SYSTEM_PROMPT });
+        // Gemini format needs role: 'user' and 'model'
+        const history = chat.messages.map(m => ({
+            role: m.role === 'user' ? 'user' : 'model',
+            parts: [{ text: m.content }]
+        }));
 
-        const res = await fetch(API_ENDPOINT, {
+        const requestBody = {
+            contents: history,
+            generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
+        };
+
+        // Add System Prompt if available
+        if (SYSTEM_PROMPT) {
+            requestBody.systemInstruction = { parts: [{ text: SYSTEM_PROMPT }] };
+        }
+
+        // Gemini Fetch Call
+        const res = await fetch(`${API_ENDPOINT}&key=${GEMINI_API_KEY}`, {
             method: 'POST',
             signal: abortController.signal,
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${GROQ_API_KEY}`
-            },
-            body: JSON.stringify({
-                model: MODEL_NAME,
-                messages: history,
-                stream: true,
-                temperature: 0.7
-            })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody)
         });
 
         if (!res.ok) {
@@ -260,11 +228,11 @@ async function sendMessage() {
                 const trimmed = line.trim();
                 if (!trimmed || !trimmed.startsWith('data:')) continue;
                 const data = trimmed.slice(5).trim();
-                if (data === '[DONE]') break;
+                if (!data) continue;
                 
                 try {
                     const json = JSON.parse(data);
-                    const delta = json.choices?.[0]?.delta?.content || '';
+                    const delta = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
                     if (delta) {
                         fullResponse += delta;
                         contentDiv.innerHTML = marked.parse(fullResponse) + '<span class="cursor"></span>';
@@ -284,9 +252,7 @@ async function sendMessage() {
             contentDiv.innerHTML = `<div style="color:#ff5555; padding:10px; background:rgba(255,0,0,0.1); border-radius:8px;">⚠️ <b>Error:</b> ${err.message}</div>`;
         }
     } finally {
-        isGenerating = false;
-        abortController = null;
-        scrollToBottom();
+        isGenerating = false; abortController = null; scrollToBottom();
     }
 }
 
@@ -298,14 +264,12 @@ function init() {
     document.documentElement.setAttribute('data-theme', savedTheme);
     $('themeBtn').innerText = savedTheme === 'dark' ? '☀️' : '🌙';
 
-    if (chats.length === 0) {
-        startNewChat();
-    } else {
+    if (chats.length === 0) { startNewChat(); } 
+    else {
         if (!currentChatId || !chats.find(c => c.id === currentChatId)) {
             currentChatId = chats[0].id;
         }
-        renderChatList();
-        renderMessages();
+        renderChatList(); renderMessages();
     }
 }
 
