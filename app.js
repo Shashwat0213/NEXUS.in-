@@ -1,19 +1,22 @@
 /* ============================================================
-   NEXUS AI - GEMINI BRAIN (app.js)
+   UNIVERSAL AI BRAIN
 ============================================================ */
 
-// API Key ab code me hardcoded nahi hai, user ise browser se daalega.
-let GEMINI_API_KEY = localStorage.getItem('nexus_gemini_key') || '';
+let keys = {
+    gemini: localStorage.getItem('key_gemini') || '',
+    groq: localStorage.getItem('key_groq') || '',
+    openrouter: localStorage.getItem('key_openrouter') || ''
+};
 
-const API_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:streamGenerateContent?alt=sse';
-const SYSTEM_PROMPT = 'You are NEXUS AI, an intelligent and helpful assistant. Always answer in clean markdown format.';
+let selectedModel = localStorage.getItem('selected_model') || 'gemini-1.5-flash';
+
+const SYSTEM_PROMPT = 'You are a helpful AI assistant. Answer in clean markdown format.';
 
 let chats = JSON.parse(localStorage.getItem('nexus_chats')) || [];
 let currentChatId = localStorage.getItem('nexus_current_id') || null;
 let isGenerating = false;
 let abortController = null;
 
-// DOM Elements
 const $ = (id) => document.getElementById(id);
 const messagesEl = $('messages');
 const welcomeScreen = $('welcomeScreen');
@@ -21,35 +24,35 @@ const chatContainer = $('chatContainer');
 const userInput = $('userInput');
 const sendBtn = $('sendBtn');
 const settingsModal = $('settingsModal');
-const apiKeyInput = $('apiKeyInput');
 
 /* ============================================================
-   SETTINGS LOGIC
+   SETTINGS & MODAL
 ============================================================ */
 function openSettings() {
-    apiKeyInput.value = GEMINI_API_KEY;
+    $('geminiKeyInput').value = keys.gemini;
+    $('groqKeyInput').value = keys.groq;
+    $('openrouterKeyInput').value = keys.openrouter;
     settingsModal.classList.add('open');
-    apiKeyInput.focus();
 }
 
-function closeSettings() {
-    settingsModal.classList.remove('open');
-}
+function closeSettings() { settingsModal.classList.remove('open'); }
 
 function saveSettings() {
-    const key = apiKeyInput.value.trim();
-    if (key && !key.startsWith('AIzaSy')) {
-        alert('⚠️ Warning: A valid Google Gemini key usually starts with "AIzaSy". Please check your key.');
-    }
-    GEMINI_API_KEY = key;
-    localStorage.setItem('nexus_gemini_key', key);
+    keys.gemini = $('geminiKeyInput').value.trim();
+    keys.groq = $('groqKeyInput').value.trim();
+    keys.openrouter = $('openrouterKeyInput').value.trim();
+    
+    localStorage.setItem('key_gemini', keys.gemini);
+    localStorage.setItem('key_groq', keys.groq);
+    localStorage.setItem('key_openrouter', keys.openrouter);
+    
     closeSettings();
 }
 
-// Close modal if clicking outside
-settingsModal.addEventListener('click', (e) => {
-    if (e.target === settingsModal) closeSettings();
-});
+function changeModel() {
+    selectedModel = $('modelSelector').value;
+    localStorage.setItem('selected_model', selectedModel);
+}
 
 /* ============================================================
    UI FUNCTIONS
@@ -67,10 +70,7 @@ function handleEnter(e) {
     }
 }
 
-function scrollToBottom() {
-    chatContainer.scrollTop = chatContainer.scrollHeight;
-}
-
+function scrollToBottom() { chatContainer.scrollTop = chatContainer.scrollHeight; }
 function toggleSidebar() { $('sidebar').classList.toggle('open'); }
 
 function toggleTheme() {
@@ -171,17 +171,11 @@ function escapeHtml(text) {
 }
 
 /* ============================================================
-   GEMINI API LOGIC
+   UNIVERSAL API LOGIC
 ============================================================ */
 async function sendMessage() {
     const text = userInput.value.trim();
     if (!text || isGenerating) return;
-    
-    if (!GEMINI_API_KEY) {
-        alert('⚠️ API Key nahi mili! Pehle upar right corner me ⚙️ icon par click karke apni Google Gemini Key daalein.');
-        openSettings();
-        return;
-    }
 
     let chat = chats.find(c => c.id === currentChatId);
     if (!chat) { startNewChat(); chat = chats[0]; }
@@ -212,32 +206,77 @@ async function sendMessage() {
     contentDiv.innerHTML = '<span class="cursor"></span>';
 
     let fullResponse = '';
+    
+    // Determine Provider based on model
+    let provider = 'gemini';
+    let modelName = selectedModel;
+    
+    if (selectedModel.startsWith('openrouter/')) {
+        provider = 'openrouter';
+        modelName = selectedModel.replace('openrouter/', '');
+    } else if (selectedModel.includes('llama')) {
+        provider = 'groq';
+    }
+
+    const apiKey = keys[provider];
+
+    if (!apiKey) {
+        contentDiv.innerHTML = `<div style="color:#ff5555; padding:10px; background:rgba(255,0,0,0.1); border-radius:8px;">⚠️ <b>API Key Missing:</b> Please open Settings (⚙️) and enter your ${provider} API key.</div>`;
+        isGenerating = false; abortController = null; scrollToBottom();
+        return;
+    }
 
     try {
-        const history = chat.messages.map(m => ({
-            role: m.role === 'user' ? 'user' : 'model',
-            parts: [{ text: m.content }]
-        }));
-
-        const requestBody = {
-            contents: history,
-            generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
-        };
-
-        if (SYSTEM_PROMPT) {
-            requestBody.systemInstruction = { parts: [{ text: SYSTEM_PROMPT }] };
+        let res;
+        
+        if (provider === 'gemini') {
+            const history = chat.messages.map(m => ({
+                role: m.role === 'user' ? 'user' : 'model',
+                parts: [{ text: m.content }]
+            }));
+            const requestBody = {
+                contents: history,
+                systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }
+            };
+            res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${apiKey}`, {
+                method: 'POST',
+                signal: abortController.signal,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(requestBody)
+            });
+        } 
+        else if (provider === 'groq') {
+            const history = chat.messages.map(m => ({ role: m.role, content: m.content }));
+            history.unshift({ role: 'system', content: SYSTEM_PROMPT });
+            res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                method: 'POST',
+                signal: abortController.signal,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${apiKey}`
+                },
+                body: JSON.stringify({ model: modelName, messages: history, stream: true })
+            });
+        } 
+        else if (provider === 'openrouter') {
+            const history = chat.messages.map(m => ({ role: m.role, content: m.content }));
+            history.unshift({ role: 'system', content: SYSTEM_PROMPT });
+            res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                method: 'POST',
+                signal: abortController.signal,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${apiKey}`,
+                    'HTTP-Referer': window.location.href,
+                    'X-Title': 'Universal AI'
+                },
+                body: JSON.stringify({ model: modelName, messages: history, stream: true })
+            });
         }
 
-        const res = await fetch(`${API_ENDPOINT}&key=${GEMINI_API_KEY}`, {
-            method: 'POST',
-            signal: abortController.signal,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestBody)
-        });
-
         if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.error?.message || `HTTP ${res.status}`);
+            const err = await res.json().catch(()=>({}));
+            throw new Error(err.error?.message || `HTTP ${res.status}`);
         }
 
         const reader = res.body.getReader();
@@ -256,11 +295,16 @@ async function sendMessage() {
                 const trimmed = line.trim();
                 if (!trimmed || !trimmed.startsWith('data:')) continue;
                 const data = trimmed.slice(5).trim();
-                if (!data) continue;
+                if (data === '[DONE]') continue;
                 
                 try {
                     const json = JSON.parse(data);
-                    const delta = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                    let delta = '';
+                    if (provider === 'gemini') {
+                        delta = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                    } else {
+                        delta = json.choices?.[0]?.delta?.content || '';
+                    }
                     if (delta) {
                         fullResponse += delta;
                         contentDiv.innerHTML = marked.parse(fullResponse) + '<span class="cursor"></span>';
@@ -292,22 +336,14 @@ function init() {
     document.documentElement.setAttribute('data-theme', savedTheme);
     $('themeBtn').innerText = savedTheme === 'dark' ? '☀️' : '🌙';
 
+    $('modelSelector').value = selectedModel;
+
     if (chats.length === 0) { startNewChat(); } 
     else {
         if (!currentChatId || !chats.find(c => c.id === currentChatId)) {
             currentChatId = chats[0].id;
         }
         renderChatList(); renderMessages();
-    }
-
-    // Auto-prompt for key if not set
-    if (!GEMINI_API_KEY) {
-        setTimeout(() => {
-            if(!localStorage.getItem('nexus_key_prompted')) {
-                openSettings();
-                localStorage.setItem('nexus_key_prompted', 'true');
-            }
-        }, 1000);
     }
 }
 
