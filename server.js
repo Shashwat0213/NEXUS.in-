@@ -82,4 +82,4 @@ app.post('/api/chat', async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`✅ NEXUS AI backend running: http://localhost:${PORT}`);
-});
+});  
