@@ -11,26 +11,31 @@ const API_KEY = process.env.OPENROUTER_API_KEY;
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
 if (!API_KEY) {
-  console.error('❌ OPENROUTER_API_KEY missing. .env file check karein.');
-  process.exit(1);
+  console.error('❌ OPENROUTER_API_KEY missing. Environment Variables check karein.');
 }
 
 app.use(express.json({ limit: '2mb' }));
-// Yeh line 'public' folder ko frontend ke roop me serve karegi
+
+// 'public' folder ko frontend ke roop me serve karein
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ---------- Health check ----------
+// Root route par index.html bhejein
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// Health check
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, app: process.env.APP_TITLE || 'NEXUS AI' });
 });
 
-// ---------- Models list ----------
+// Models list fetch karein
 app.get('/api/models', async (req, res) => {
   try {
     const upstream = await fetch(`${OPENROUTER_BASE}/models`, {
       headers: {
         'Authorization': `Bearer ${API_KEY}`,
-        'HTTP-Referer': process.env.APP_URL || `http://localhost:${PORT}`,
+        'HTTP-Referer': process.env.APP_URL || `https://ai-5j0p.onrender.com`,
         'X-Title': process.env.APP_TITLE || 'NEXUS AI'
       }
     });
@@ -41,7 +46,7 @@ app.get('/api/models', async (req, res) => {
   }
 });
 
-// ---------- Chat completion (Streaming) ----------
+// Chat streaming proxy
 app.post('/api/chat', async (req, res) => {
   try {
     const upstream = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
@@ -49,7 +54,7 @@ app.post('/api/chat', async (req, res) => {
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${API_KEY}`,
-        'HTTP-Referer': process.env.APP_URL || `http://localhost:${PORT}`,
+        'HTTP-Referer': process.env.APP_URL || `https://ai-5j0p.onrender.com`,
         'X-Title': process.env.APP_TITLE || 'NEXUS AI'
       },
       body: JSON.stringify(req.body)
@@ -81,5 +86,5 @@ app.post('/api/chat', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`✅ NEXUS AI backend running: http://localhost:${PORT}`);
-});  
+  console.log(`✅ NEXUS AI running on port ${PORT}`);
+});
