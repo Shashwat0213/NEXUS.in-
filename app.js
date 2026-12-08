@@ -1,12 +1,18 @@
 (function(){
   'use strict';
 
-  const CFG = window.NEXUS_CONFIG || {};
-  const API_BASE = CFG.API_BASE || '';
-  const DEFAULT_MODEL = CFG.DEFAULT_MODEL || 'meta-llama/llama-3.3-70b-instruct:free';
-  const TEMPERATURE = Number(CFG.TEMPERATURE ?? 0.7);
-  const MAX_TOKENS = Number(CFG.MAX_TOKENS ?? 2048);
-  const SYSTEM_PROMPT = 'You are NEXUS, a brilliant, helpful AI assistant. Answer clearly and concisely. Use markdown when useful.';
+  /* ============================================================
+     YAHAN API KEY DAALEIN
+  ============================================================ */
+  const OPENROUTER_API_KEY = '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'; 
+  const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
+  
+  const CFG = {
+    DEFAULT_MODEL: 'meta-llama/llama-3.3-70b-instruct:free',
+    TEMPERATURE: 0.7,
+    MAX_TOKENS: 2048,
+    SYSTEM_PROMPT: 'You are NEXUS, a brilliant, helpful AI assistant. Answer clearly and concisely. Use markdown when useful. Be warm and thoughtful.'
+  };
 
   const STORAGE_CHATS = 'nexus.chats.v1';
   const STORAGE_THEME = 'nexus.theme.v1';
@@ -64,7 +70,7 @@
   }
   function loadScript(src){
     return new Promise((res, rej) => {
-      if(document.querySelector(`script[src="${src}"]`)) return res();
+      if(document.querySelector('script[src="'+src+'"]')) return res();
       const s = document.createElement('script');
       s.src = src; s.onload = res; s.onerror = () => rej(new Error('load fail'));
       document.head.appendChild(s);
@@ -134,7 +140,7 @@
     chats.forEach(chat => {
       const el = document.createElement('div');
       el.className = 'history-item' + (chat.id === currentId ? ' active' : '');
-      el.innerHTML = `<span class="hist-title">${escapeHtml(chat.title)}</span><button class="hist-del" title="Delete">×</button>`;
+      el.innerHTML = '<span class="hist-title">'+escapeHtml(chat.title)+'</span><button class="hist-del" title="Delete">×</button>';
       el.onclick = (e) => {
         if(e.target.classList.contains('hist-del')) return;
         if(isStreaming) return toast('Pehle response rokho');
@@ -184,11 +190,10 @@
     if(!isUser && msg.content){
       const actions = document.createElement('div');
       actions.className = 'msg-actions';
-      actions.innerHTML = `<button class="msg-action" data-act="copy">Copy</button>
-                           <button class="msg-action" data-act="regen">↻ Regenerate</button>`;
+      actions.innerHTML = '<button class="msg-action" data-act="copy">Copy</button>'+
+                          '<button class="msg-action" data-act="regen">↻ Regenerate</button>';
       actions.querySelector('[data-act="copy"]').onclick = () => {
-        navigator.clipboard.writeText(msg.content)
-          .then(()=>toast('Copied')).catch(()=>toast('Copy failed'));
+        navigator.clipboard.writeText(msg.content).then(()=>toast('Copied')).catch(()=>toast('Copy failed'));
       };
       actions.querySelector('[data-act="regen"]').onclick = () => regenerate(index);
       body.appendChild(actions);
@@ -203,6 +208,9 @@
     if(isStreaming) return;
     const text = promptEl.value.trim();
     if(!text) return;
+    if(!OPENROUTER_API_KEY || OPENROUTER_API_KEY === 'YOUR_KEY_HERE'){
+      toast('API key code mein daalein!'); return;
+    }
 
     let chat = currentChat();
     if(!chat) chat = createChat();
@@ -246,17 +254,26 @@
     try{
       const history = chat.messages.filter((m, i) => i < chat.messages.length - 1);
       const messages = [
-        ...(SYSTEM_PROMPT ? [{ role:'system', content: SYSTEM_PROMPT }] : []),
+        ...(CFG.SYSTEM_PROMPT ? [{ role:'system', content: CFG.SYSTEM_PROMPT }] : []),
         ...history
       ];
-      const model = modelSelect.value || DEFAULT_MODEL;
+      const model = modelSelect.value || CFG.DEFAULT_MODEL;
 
-      // ✅ Backend proxy ko call — key backend me hai
-      const res = await fetch(`${API_BASE}/api/chat`, {
+      const res = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
         method: 'POST',
         signal: abortController.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages, temperature: TEMPERATURE, max_tokens: MAX_TOKENS, stream: true })
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${OPENROUTER_API_KEY}`,
+          'HTTP-Referer': location.origin,
+          'X-Title': 'NEXUS AI'
+        },
+        body: JSON.stringify({
+          model, messages,
+          temperature: CFG.TEMPERATURE,
+          max_tokens: CFG.MAX_TOKENS,
+          stream: true
+        })
       });
 
       if(!res.ok){
@@ -355,7 +372,7 @@
   async function loadModels(){
     let models = [];
     try{
-      const res = await fetch(`${API_BASE}/api/models`);
+      const res = await fetch(`${OPENROUTER_BASE}/models`);
       if(res.ok){
         const data = await res.json();
         models = (data.data || []).filter(isFreeModel);
@@ -369,9 +386,8 @@
     models.forEach(m => {
       const opt = document.createElement('option');
       opt.value = m.id;
-      const label = (m.name || m.id).replace(/\s*\(free\)\s*$/i, '');
-      opt.textContent = label;
-      if(m.id === DEFAULT_MODEL){ opt.selected = true; selected = true; }
+      opt.textContent = (m.name || m.id).replace(/\s*\(free\)\s*$/i, '');
+      if(m.id === CFG.DEFAULT_MODEL){ opt.selected = true; selected = true; }
       modelSelect.appendChild(opt);
     });
     if(!selected && models[0]) modelSelect.value = models[0].id;
@@ -383,7 +399,9 @@
     dot.className = 'status-dot checking';
     connText.textContent = 'Checking…';
     try{
-      const res = await fetch(`${API_BASE}/api/models`);
+      const res = await fetch(`${OPENROUTER_BASE}/models`, {
+        headers: { 'Authorization': `Bearer ${OPENROUTER_API_KEY}` }
+      });
       if(res.ok){
         const data = await res.json();
         const count = (data.data || []).filter(isFreeModel).length;
@@ -455,4 +473,4 @@
   }
 
   document.addEventListener('DOMContentLoaded', init);
-})(); 
+})();
