@@ -1,63 +1,245 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#090d18">
-<title>NEXUS AI</title>
-<link rel="stylesheet" href="styles.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEXUS AI - ChatGPT Interface</title>
+    
+    <!-- Markdown & Code Highlighting Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/atom-one-dark.min.css">
+    <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+
+    <style>
+        :root {
+            --bg-body: #212121;
+            --bg-sidebar: #171717;
+            --bg-input: #2f2f2f;
+            --bg-user-msg: #2f2f2f;
+            --bg-ai-msg: transparent;
+            --text-main: #ececec;
+            --text-muted: #b4b4b4;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --accent: #10a37f;
+            --hover-bg: rgba(255, 255, 255, 0.05);
+            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        [data-theme="light"] {
+            --bg-body: #ffffff;
+            --bg-sidebar: #f9f9f9;
+            --bg-input: #f4f4f4;
+            --bg-user-msg: #f4f4f4;
+            --bg-ai-msg: transparent;
+            --text-main: #0d0d0d;
+            --text-muted: #666666;
+            --border-color: rgba(0, 0, 0, 0.1);
+            --accent: #10a37f;
+            --hover-bg: rgba(0, 0, 0, 0.05);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: var(--font-family); }
+        body {
+            background-color: var(--bg-body);
+            color: var(--text-main);
+            display: flex;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        /* ========== SIDEBAR ========== */
+        .sidebar {
+            width: 260px;
+            background-color: var(--bg-sidebar);
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid var(--border-color);
+            transition: transform 0.3s ease, width 0.3s ease;
+            z-index: 100;
+        }
+        .sidebar-header { padding: 12px; }
+        .new-chat-btn {
+            width: 100%;
+            padding: 10px 12px;
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            font-weight: 500;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+        .new-chat-btn:hover { background: var(--hover-bg); }
+        .chat-list { flex: 1; overflow-y: auto; padding: 0 12px; }
+        .chat-item {
+            padding: 10px 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            color: var(--text-main);
+            font-size: 14px;
+            margin-bottom: 2px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .chat-item:hover { background: var(--hover-bg); }
+        .chat-item.active { background: var(--hover-bg); }
+        .sidebar-footer {
+            padding: 12px;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .profile { display: flex; align-items: center; gap: 10px; font-size: 14px; padding: 5px; border-radius: 8px; }
+        .profile:hover { background: var(--hover-bg); }
+        .avatar {
+            width: 28px; height: 28px; border-radius: 4px;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-size: 13px; flex-shrink: 0;
+        }
+        .avatar.user { background-color: #5c5c5c; color: white; }
+        .avatar.ai { background-color: var(--accent); color: white; }
+        .theme-toggle { background: none; border: none; color: var(--text-main); cursor: pointer; font-size: 18px; padding: 5px; border-radius: 6px; }
+        .theme-toggle:hover { background: var(--hover-bg); }
+
+        /* ========== MAIN CONTENT ========== */
+        .main-content { flex: 1; display: flex; flex-direction: column; position: relative; min-width: 0; }
+        .top-bar {
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid transparent;
+            position: absolute;
+            top: 0; left: 0; right: 0; z-index: 10;
+            background: linear-gradient(180deg, var(--bg-body) 60%, transparent);
+        }
+        .model-name { font-weight: 600; font-size: 15px; color: var(--text-main); display: flex; align-items: center; gap: 5px; }
+        .model-name span { color: var(--text-muted); font-size: 12px; }
+        .menu-btn { display: none; background: none; border: none; color: var(--text-main); font-size: 20px; cursor: pointer; }
+
+        /* ========== CHAT AREA ========== */
+        .chat-container { flex: 1; overflow-y: auto; padding: 60px 20px 20px; display: flex; flex-direction: column; }
+        .welcome-screen { text-align: center; margin: 15vh auto 0; max-width: 600px; animation: fadeIn 0.5s ease; }
+        .welcome-logo { width: 46px; height: 46px; background: var(--text-main); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 22px; color: var(--bg-body); }
+        .welcome-screen h1 { font-size: 28px; font-weight: 600; margin-bottom: 30px; }
+        .suggestions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: left; }
+        .suggestion-card { padding: 12px 16px; border: 1px solid var(--border-color); border-radius: 12px; cursor: pointer; transition: background 0.2s; font-size: 14px; }
+        .suggestion-card:hover { background: var(--hover-bg); }
+        .suggestion-card strong { display: block; margin-bottom: 4px; font-weight: 600; }
+        .suggestion-card span { color: var(--text-muted); font-size: 13px; }
+
+        /* ========== MESSAGES ========== */
+        .message-wrapper { width: 100%; max-width: 800px; margin: 0 auto; display: flex; gap: 16px; padding: 16px 0; animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        .message-content { flex: 1; line-height: 1.65; font-size: 15px; color: var(--text-main); overflow-x: auto; padding-top: 4px; }
+        .message-content p { margin-bottom: 12px; }
+        .message-content p:last-child { margin-bottom: 0; }
+        .message-content pre { background: #000; border-radius: 8px; margin: 12px 0; overflow: hidden; }
+        .message-content pre code { display: block; padding: 12px; font-family: Consolas, monospace; font-size: 14px; color: #d4d4d4; overflow-x: auto; }
+        .message-content ul, .message-content ol { padding-left: 24px; margin-bottom: 12px; }
+        .message-content blockquote { border-left: 3px solid var(--text-muted); padding-left: 12px; color: var(--text-muted); margin: 10px 0; }
+        .cursor { display: inline-block; width: 8px; height: 15px; background: var(--text-main); vertical-align: middle; animation: blink 1s step-end infinite; margin-left: 2px; }
+        @keyframes blink { 50% { opacity: 0; } }
+
+        /* ========== INPUT AREA ========== */
+        .input-container { padding: 0 20px 20px; background: var(--bg-body); }
+        .input-box { max-width: 800px; margin: 0 auto; background-color: var(--bg-input); border-radius: 16px; padding: 10px 12px; display: flex; align-items: flex-end; gap: 10px; box-shadow: 0 0 15px rgba(0,0,0,0.1); position: relative; }
+        textarea { flex: 1; background: transparent; border: none; color: var(--text-main); resize: none; max-height: 200px; padding: 8px 0; font-size: 16px; outline: none; line-height: 1.5; }
+        textarea::placeholder { color: var(--text-muted); }
+        .send-btn { background-color: var(--text-main); color: var(--bg-body); border: none; border-radius: 50%; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: opacity 0.2s, background 0.2s; flex-shrink: 0; margin-bottom: 2px; }
+        .send-btn:disabled { opacity: 0.3; cursor: not-allowed; background-color: var(--text-muted); }
+        .footer-text { text-align: center; font-size: 11px; color: var(--text-muted); margin-top: 10px; }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #555; border-radius: 4px; }
+
+        @media (max-width: 768px) {
+            .sidebar { position: absolute; height: 100%; transform: translateX(-100%); }
+            .sidebar.open { transform: translateX(0); box-shadow: 0 0 50px rgba(0,0,0,0.5); }
+            .menu-btn { display: block; }
+            .suggestions-grid { grid-template-columns: 1fr; }
+            .top-bar { padding: 12px 15px; }
+            .chat-container { padding: 60px 15px 15px; }
+            .input-container { padding: 0 15px 15px; }
+        }
+    </style>
 </head>
 <body>
-<div class="app-shell">
-  <aside class="sidebar" id="sidebar">
-    <div class="brand"><div class="brand-mark">N</div><div><strong>NEXUS</strong><small>ARTIFICIAL INTELLIGENCE</small></div></div>
-    <button class="new-chat" id="newChat">＋ <span>New chat</span></button>
-    <div class="side-label">RECENT CHATS</div>
-    <div id="history" class="history"></div>
-    <div class="sidebar-bottom"><span class="status-dot"></span><span id="connectionText">Checking connection…</span></div>
-  </aside>
 
-  <main class="main">
-    <header class="topbar">
-      <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
-      <div class="mobile-brand">NEXUS <span>AI</span></div>
-      <div class="top-actions">
-        <select id="modelSelect" aria-label="Choose AI model"><option>Loading free models…</option></select>
-        <button class="icon-btn" id="themeBtn" aria-label="Toggle theme">☼</button>
-      </div>
-    </header>
-
-    <section class="chat-area" id="chatArea">
-      <div class="welcome" id="welcome">
-        <div class="orb"><span>✦</span></div>
-        <p class="eyebrow">YOUR INTELLIGENCE COMPANION</p>
-        <h1>Where should we<br><span>begin?</span></h1>
-        <p class="welcome-copy">Ask a question, explore an idea, or create something extraordinary.</p>
-        <div class="suggestions">
-          <button class="suggestion" data-prompt="Explain a difficult topic in simple words."><b>✧ Learn something</b><small>Make complex topics simple</small></button>
-          <button class="suggestion" data-prompt="Help me brainstorm a creative project."><b>◇ Brainstorm ideas</b><small>Turn ideas into possibilities</small></button>
-          <button class="suggestion" data-prompt="Help me write clean, well-structured code."><b>⌘ Write code</b><small>Build and debug projects</small></button>
-          <button class="suggestion" data-prompt="Help me create a practical plan for my goal."><b>↗ Make a plan</b><small>Organize your next steps</small></button>
+    <!-- SIDEBAR -->
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <button class="new-chat-btn" onclick="startNewChat()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                New chat
+            </button>
         </div>
-      </div>
-      <div class="messages" id="messages" aria-live="polite" style="display:none"></div>
-    </section>
-
-    <footer class="composer-wrap">
-      <form class="composer" id="chatForm">
-        <textarea id="prompt" rows="1" maxlength="12000" placeholder="Message NEXUS AI…" aria-label="Message NEXUS AI"></textarea>
-        <div class="composer-tools">
-          <span class="hint" id="composerHint">AI can make mistakes. Verify important information.</span>
-          <div class="tool-buttons">
-            <button type="button" class="icon-btn" id="voiceBtn" title="Voice input" aria-label="Voice input">♩</button>
-            <button type="submit" class="send-btn" id="sendBtn" aria-label="Send message">↑</button>
-          </div>
+        <div class="chat-list" id="chatList"></div>
+        <div class="sidebar-footer">
+            <div class="profile">
+                <div class="avatar user">U</div>
+                <span>My Account</span>
+            </div>
+            <button class="theme-toggle" id="themeBtn" onclick="toggleTheme()">☀️</button>
         </div>
-      </form>
-      <div class="footer-note">Powered by OpenRouter</div>
-    </footer>
-  </main>
-</div>
-<script src="app.js"></script>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div class="main-content">
+        <div class="top-bar">
+            <button class="menu-btn" onclick="toggleSidebar()">☰</button>
+            <div class="model-name">NEXUS AI <span>v1.0 ▼</span></div>
+            <div style="width: 24px;"></div>
+        </div>
+
+        <div class="chat-container" id="chatContainer">
+            <div class="welcome-screen" id="welcomeScreen">
+                <div class="welcome-logo">✦</div>
+                <h1>How can I help you today?</h1>
+                <div class="suggestions-grid">
+                    <div class="suggestion-card" onclick="useSuggestion(this)">
+                        <strong>🌅 Create a routine</strong>
+                        <span>Banao ek 30-minute morning routine</span>
+                    </div>
+                    <div class="suggestion-card" onclick="useSuggestion(this)">
+                        <strong>💻 Write Code</strong>
+                        <span>Write a debounce function in JS</span>
+                    </div>
+                    <div class="suggestion-card" onclick="useSuggestion(this)">
+                        <strong>💡 Business Idea</strong>
+                        <span>Suggest a startup idea</span>
+                    </div>
+                    <div class="suggestion-card" onclick="useSuggestion(this)">
+                        <strong>✉️ Write Email</strong>
+                        <span>Draft a professional email</span>
+                    </div>
+                </div>
+            </div>
+            <div id="messages" style="max-width: 800px; margin: 0 auto; width: 100%;"></div>
+        </div>
+
+        <div class="input-container">
+            <div class="input-box">
+                <textarea id="userInput" rows="1" placeholder="Message NEXUS AI..." oninput="autoResize(this)" onkeydown="handleEnter(event)"></textarea>
+                <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                </button>
+            </div>
+            <div class="footer-text">NEXUS AI can make mistakes. Consider verifying important information.</div>
+        </div>
+    </div>
+
+    <!-- LINK TO BRAIN (JS) -->
+    <script src="app.js"></script>
 </body>
 </html>
