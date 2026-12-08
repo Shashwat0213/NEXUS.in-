@@ -2,10 +2,9 @@
    NEXUS AI - GEMINI BRAIN (app.js)
 ============================================================ */
 
-// ⚠️ YAHAN APNI GOOGLE GEMINI API KEY DAALEIN (AIzaSy...)
-const GEMINI_API_KEY = 'YOUR_GEMINI_API_KEY_HERE'; 
+// API Key ab code me hardcoded nahi hai, user ise browser se daalega.
+let GEMINI_API_KEY = localStorage.getItem('nexus_gemini_key') || '';
 
-// Gemini API endpoint (Streaming)
 const API_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:streamGenerateContent?alt=sse';
 const SYSTEM_PROMPT = 'You are NEXUS AI, an intelligent and helpful assistant. Always answer in clean markdown format.';
 
@@ -14,12 +13,43 @@ let currentChatId = localStorage.getItem('nexus_current_id') || null;
 let isGenerating = false;
 let abortController = null;
 
+// DOM Elements
 const $ = (id) => document.getElementById(id);
 const messagesEl = $('messages');
 const welcomeScreen = $('welcomeScreen');
 const chatContainer = $('chatContainer');
 const userInput = $('userInput');
 const sendBtn = $('sendBtn');
+const settingsModal = $('settingsModal');
+const apiKeyInput = $('apiKeyInput');
+
+/* ============================================================
+   SETTINGS LOGIC
+============================================================ */
+function openSettings() {
+    apiKeyInput.value = GEMINI_API_KEY;
+    settingsModal.classList.add('open');
+    apiKeyInput.focus();
+}
+
+function closeSettings() {
+    settingsModal.classList.remove('open');
+}
+
+function saveSettings() {
+    const key = apiKeyInput.value.trim();
+    if (key && !key.startsWith('AIzaSy')) {
+        alert('⚠️ Warning: A valid Google Gemini key usually starts with "AIzaSy". Please check your key.');
+    }
+    GEMINI_API_KEY = key;
+    localStorage.setItem('nexus_gemini_key', key);
+    closeSettings();
+}
+
+// Close modal if clicking outside
+settingsModal.addEventListener('click', (e) => {
+    if (e.target === settingsModal) closeSettings();
+});
 
 /* ============================================================
    UI FUNCTIONS
@@ -147,8 +177,9 @@ async function sendMessage() {
     const text = userInput.value.trim();
     if (!text || isGenerating) return;
     
-    if (GEMINI_API_KEY === 'YOUR_GEMINI_API_KEY_HERE') {
-        alert('⚠️ Code me apni Google Gemini API Key daalein!\n\nFree key yahan se lein: https://aistudio.google.com/app/apikey');
+    if (!GEMINI_API_KEY) {
+        alert('⚠️ API Key nahi mili! Pehle upar right corner me ⚙️ icon par click karke apni Google Gemini Key daalein.');
+        openSettings();
         return;
     }
 
@@ -183,7 +214,6 @@ async function sendMessage() {
     let fullResponse = '';
 
     try {
-        // Gemini format needs role: 'user' and 'model'
         const history = chat.messages.map(m => ({
             role: m.role === 'user' ? 'user' : 'model',
             parts: [{ text: m.content }]
@@ -194,12 +224,10 @@ async function sendMessage() {
             generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
         };
 
-        // Add System Prompt if available
         if (SYSTEM_PROMPT) {
             requestBody.systemInstruction = { parts: [{ text: SYSTEM_PROMPT }] };
         }
 
-        // Gemini Fetch Call
         const res = await fetch(`${API_ENDPOINT}&key=${GEMINI_API_KEY}`, {
             method: 'POST',
             signal: abortController.signal,
@@ -270,6 +298,16 @@ function init() {
             currentChatId = chats[0].id;
         }
         renderChatList(); renderMessages();
+    }
+
+    // Auto-prompt for key if not set
+    if (!GEMINI_API_KEY) {
+        setTimeout(() => {
+            if(!localStorage.getItem('nexus_key_prompted')) {
+                openSettings();
+                localStorage.setItem('nexus_key_prompted', 'true');
+            }
+        }, 1000);
     }
 }
 
