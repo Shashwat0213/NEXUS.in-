@@ -1,334 +1,312 @@
-(function(){
-  'use strict';
+/* ============================================================
+   NEXUS AI - MAIN BRAIN (app.js)
+   Yahan API call, history, aur pura logic hai.
+============================================================ */
 
-  /* ============================================================
-     SIRF GEMINI API KEY (Baaki keys invalid hain)
-  ============================================================ */
-  const GEMINI_API_KEY = 'AQ.Ab8RN6IiM56v6rYaDx8iBl0vpC4WARo_Hg4p_z7i4NCVUDBEUw';
-  const GEMINI_MODEL = 'gemini-1.5-flash';
-  const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent`;
+// ⚠️ YAHAN APNI GROQ API KEY DAALEIN (gsk_...)
+const GROQ_API_KEY = 'YOUR_GROQ_API_KEY_HERE'; 
 
-  const CFG = {
-    TEMPERATURE: 0.7,
-    MAX_TOKENS: 2048,
-    SYSTEM_PROMPT: 'You are NEXUS, a brilliant, helpful AI assistant. Answer clearly and concisely. Use markdown when useful. Be warm and thoughtful.'
-  };
+const API_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
+const MODEL_NAME = 'llama-3.3-70b-versatile'; 
+const SYSTEM_PROMPT = 'You are NEXUS AI, an intelligent and helpful assistant. Always answer in clean markdown format.';
 
-  const STORAGE_CHATS = 'nexus.chats.v1';
-  const STORAGE_THEME = 'nexus.theme.v1';
+let chats = JSON.parse(localStorage.getItem('nexus_chats')) || [];
+let currentChatId = localStorage.getItem('nexus_current_id') || null;
+let isGenerating = false;
+let abortController = null;
 
-  const $ = (id) => document.getElementById(id);
-  const messagesEl = $('messages');
-  const welcomeEl = $('welcome');
-  const chatArea = $('chatArea');
-  const form = $('chatForm');
-  const promptEl = $('prompt');
-  const sendBtn = $('sendBtn');
-  const modelSelect = $('modelSelect');
-  const historyEl = $('history');
-  const connText = $('connectionText');
-  const themeBtn = $('themeBtn');
-  const menuBtn = $('menuBtn');
-  const newChatBtn = $('newChat');
-  const voiceBtn = $('voiceBtn');
+// DOM Elements
+const $ = (id) => document.getElementById(id);
+const messagesEl = $('messages');
+const welcomeScreen = $('welcomeScreen');
+const chatContainer = $('chatContainer');
+const userInput = $('userInput');
+const sendBtn = $('sendBtn');
 
-  let chats = [];
-  let currentId = null;
-  let isStreaming = false;
-  let abortController = null;
-  let recognition = null;
-  let toastEl = null;
-  let backdropEl = null;
+/* ============================================================
+   UI FUNCTIONS
+============================================================ */
+function autoResize(el) {
+    el.style.height = 'auto';
+    el.style.height = (el.scrollHeight) + 'px';
+    sendBtn.disabled = el.value.trim().length === 0;
+}
 
-  function escapeHtml(s){
-    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
-  function toast(msg, ms=3000){
-    if(!toastEl){ toastEl = document.createElement('div'); toastEl.className = 'toast'; document.body.appendChild(toastEl); }
-    toastEl.textContent = msg;
-    toastEl.classList.add('show');
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
-  }
-  function scrollToBottom(force=false){
-    const near = chatArea.scrollHeight - chatArea.scrollTop - chatArea.clientHeight < 150;
-    if(force || near) chatArea.scrollTop = chatArea.scrollHeight;
-  }
-  function renderMarkdown(text){
-    if(window.marked && window.DOMPurify){
-      try{ return DOMPurify.sanitize(marked.parse(text || '', { breaks: true, gfm: true })); }catch(e){}
+function handleEnter(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
     }
-    return escapeHtml(text || '').replace(/\n/g,'<br>');
-  }
-  function loadScript(src){
-    return new Promise((res, rej) => {
-      if(document.querySelector('script[src="'+src+'"]')) return res();
-      const s = document.createElement('script');
-      s.src = src; s.onload = res; s.onerror = () => rej(new Error('load fail'));
-      document.head.appendChild(s);
-    });
-  }
-  async function loadMarkdownLibs(){
-    try{
-      await loadScript('https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js');
-      await loadScript('https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js');
-    }catch(e){ console.warn('Markdown libs failed', e); }
-  }
+}
 
-  function applyTheme(theme){
-    document.documentElement.dataset.theme = theme;
-    themeBtn.textContent = theme === 'dark' ? '☼' : '☾';
-    try { localStorage.setItem(STORAGE_THEME, theme); }catch(e){}
-  }
+function scrollToBottom() {
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+}
 
-  function openSidebar(){ $('sidebar').classList.add('open'); if(!backdropEl){ backdropEl = document.createElement('div'); backdropEl.className = 'backdrop'; backdropEl.onclick = closeSidebar; document.body.appendChild(backdropEl); } backdropEl.classList.add('show'); }
-  function closeSidebar(){ $('sidebar').classList.remove('open'); if(backdropEl) backdropEl.classList.remove('show'); }
+function toggleSidebar() { 
+    $('sidebar').classList.toggle('open'); 
+}
 
-  function loadChats(){
-    try{ const raw = localStorage.getItem(STORAGE_CHATS); if(!raw) return; const d = JSON.parse(raw); chats = Array.isArray(d.chats) ? d.chats : []; currentId = d.currentId || null; }catch(e){ chats = []; currentId = null; }
-  }
-  function saveChats(){ try{ localStorage.setItem(STORAGE_CHATS, JSON.stringify({ chats, currentId })); }catch(e){} }
+function toggleTheme() {
+    const html = document.documentElement;
+    const isDark = html.getAttribute('data-theme') === 'dark';
+    html.setAttribute('data-theme', isDark ? 'light' : 'dark');
+    $('themeBtn').innerText = isDark ? '🌙' : '☀️';
+    localStorage.setItem('nexus_theme', isDark ? 'light' : 'dark');
+}
 
-  function currentChat(){ return chats.find(c => c.id === currentId) || null; }
-  function createChat(){
-    const id = 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-    const chat = { id, title: 'New Chat', messages: [], createdAt: Date.now() };
-    chats.unshift(chat); currentId = id; saveChats(); renderHistory(); renderMessages();
-    return chat;
-  }
-  function deleteChat(id){
-    if(!confirm('Is chat ko delete karein?')) return;
-    chats = chats.filter(c => c.id !== id); if(currentId === id) currentId = chats[0]?.id || null;
-    saveChats(); renderHistory(); if(!currentId) createChat(); else renderMessages();
-  }
+function useSuggestion(el) {
+    userInput.value = el.querySelector('span').innerText;
+    autoResize(userInput);
+    sendMessage();
+}
 
-  function renderHistory(){
-    historyEl.innerHTML = '';
-    if(!chats.length){ historyEl.innerHTML = '<div class="history-empty">No chats yet</div>'; return; }
-    chats.forEach(chat => {
-      const el = document.createElement('div');
-      el.className = 'history-item' + (chat.id === currentId ? ' active' : '');
-      el.innerHTML = '<span class="hist-title">'+escapeHtml(chat.title)+'</span><button class="hist-del" title="Delete">×</button>';
-      el.onclick = (e) => {
-        if(e.target.classList.contains('hist-del')) return;
-        if(isStreaming) return toast('Pehle response rokho');
-        currentId = chat.id; saveChats(); renderHistory(); renderMessages(); closeSidebar();
-      };
-      el.querySelector('.hist-del').onclick = (e) => { e.stopPropagation(); deleteChat(chat.id); };
-      historyEl.appendChild(el);
-    });
-  }
+/* ============================================================
+   CHAT HISTORY LOGIC
+============================================================ */
+function saveChats() {
+    localStorage.setItem('nexus_chats', JSON.stringify(chats));
+    localStorage.setItem('nexus_current_id', currentChatId);
+}
 
-  function renderMessages(){
-    messagesEl.innerHTML = '';
-    const chat = currentChat();
-    if(!chat || chat.messages.length === 0){
-      welcomeEl.style.display = ''; messagesEl.style.display = 'none'; bindSuggestions(); return;
-    }
-    welcomeEl.style.display = 'none'; messagesEl.style.display = '';
-    chat.messages.forEach((m, i) => messagesEl.appendChild(buildMessageEl(m, i)));
-    scrollToBottom(true);
-  }
-
-  function buildMessageEl(msg, index){
-    const isUser = msg.role === 'user';
-    const el = document.createElement('div');
-    el.className = 'message ' + (isUser ? 'user' : 'ai'); el.dataset.index = index;
-
-    const avatar = document.createElement('div'); avatar.className = 'msg-avatar'; avatar.textContent = isUser ? 'U' : 'N';
-    const body = document.createElement('div'); body.className = 'msg-body';
-    const bubble = document.createElement('div'); bubble.className = 'msg-bubble';
-
-    if(isUser) bubble.textContent = msg.content;
-    else bubble.innerHTML = renderMarkdown(msg.content);
-    body.appendChild(bubble);
-
-    if(!isUser && msg.content){
-      const actions = document.createElement('div'); actions.className = 'msg-actions';
-      actions.innerHTML = '<button class="msg-action" data-act="copy">Copy</button><button class="msg-action" data-act="regen">↻ Regenerate</button>';
-      actions.querySelector('[data-act="copy"]').onclick = () => { navigator.clipboard.writeText(msg.content).then(()=>toast('Copied')).catch(()=>toast('Copy failed')); };
-      actions.querySelector('[data-act="regen"]').onclick = () => regenerate(index);
-      body.appendChild(actions);
-    }
-    el.appendChild(avatar); el.appendChild(body); return el;
-  }
-
-  async function sendMessage(){
-    if(isStreaming) return;
-    const text = promptEl.value.trim();
-    if(!text) return;
-
-    let chat = currentChat();
-    if(!chat) chat = createChat();
-
-    if(chat.messages.length === 0){
-      chat.title = text.slice(0, 42) + (text.length > 42 ? '…' : ''); renderHistory();
-    }
-
-    chat.messages.push({ role: 'user', content: text });
-    saveChats(); promptEl.value = ''; autoResize(); renderMessages();
-    await streamResponse(chat);
-  }
-
-  async function streamResponse(chat){
-    isStreaming = true;
-    setSendState(true);
-    abortController = new AbortController();
-
-    const aiMsg = { role: 'assistant', content: '' };
-    chat.messages.push(aiMsg);
-
-    const msgEl = buildMessageEl(aiMsg, chat.messages.length - 1);
-    messagesEl.appendChild(msgEl);
-    scrollToBottom(true);
-
-    const bubble = msgEl.querySelector('.msg-bubble');
-    const actions = msgEl.querySelector('.msg-actions');
-    if(actions) actions.style.display = 'none';
-
-    let full = '';
-    const paint = () => {
-      bubble.innerHTML = renderMarkdown(full) + '<span class="cursor"></span>';
-      scrollToBottom();
+function startNewChat() {
+    if (isGenerating && abortController) abortController.abort();
+    
+    const newChat = {
+        id: Date.now().toString(),
+        title: 'New Chat',
+        messages: []
     };
-    bubble.innerHTML = `<em>Connecting to Gemini...</em>`;
+    chats.unshift(newChat);
+    currentChatId = newChat.id;
+    saveChats();
+    renderChatList();
+    renderMessages();
+    $('sidebar').classList.remove('open');
+    userInput.focus();
+}
+
+function loadChat(id) {
+    if (isGenerating && abortController) abortController.abort();
+    currentChatId = id;
+    saveChats();
+    renderChatList();
+    renderMessages();
+    $('sidebar').classList.remove('open');
+}
+
+function deleteChat(id, event) {
+    event.stopPropagation();
+    if(!confirm('Delete this chat?')) return;
+    chats = chats.filter(c => c.id !== id);
+    if (currentChatId === id) {
+        currentChatId = chats.length > 0 ? chats[0].id : null;
+    }
+    saveChats();
+    renderChatList();
+    renderMessages();
+}
+
+function renderChatList() {
+    const chatListEl = $('chatList');
+    chatListEl.innerHTML = '';
+    chats.forEach(chat => {
+        const el = document.createElement('div');
+        el.className = `chat-item ${chat.id === currentChatId ? 'active' : ''}`;
+        el.innerHTML = `
+            <div style="display:flex; align-items:center; gap:8px; overflow:hidden;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${chat.title}</span>
+            </div>
+            <span onclick="deleteChat('${chat.id}', event)" style="color:var(--text-muted); font-size:16px; padding:0 5px;">×</span>
+        `;
+        el.onclick = () => loadChat(chat.id);
+        chatListEl.appendChild(el);
+    });
+}
+
+function renderMessages() {
+    messagesEl.innerHTML = '';
+    const chat = chats.find(c => c.id === currentChatId);
+    
+    if (!chat || chat.messages.length === 0) {
+        welcomeScreen.style.display = 'block';
+        return;
+    }
+    
+    welcomeScreen.style.display = 'none';
+    chat.messages.forEach((msg, index) => {
+        messagesEl.appendChild(createMessageElement(msg, index));
+    });
+    scrollToBottom();
+}
+
+function createMessageElement(msg, index) {
+    const isUser = msg.role === 'user';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'message-wrapper';
+    
+    wrapper.innerHTML = `
+        <div class="avatar ${isUser ? 'user' : 'ai'}">${isUser ? 'U' : '✦'}</div>
+        <div class="message-content">
+            ${isUser ? escapeHtml(msg.content) : marked.parse(msg.content)}
+        </div>
+    `;
+    
+    if(!isUser) {
+        wrapper.querySelectorAll('pre code').forEach(block => {
+            hljs.highlightElement(block);
+        });
+    }
+    return wrapper;
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.innerText = text;
+    return div.innerHTML;
+}
+
+/* ============================================================
+   AI RESPONSE LOGIC (STREAMING)
+============================================================ */
+async function sendMessage() {
+    const text = userInput.value.trim();
+    if (!text || isGenerating) return;
+    
+    if (GROQ_API_KEY === 'YOUR_GROQ_API_KEY_HERE') {
+        alert('⚠️ Code me apni Groq API Key daalein!\n\nFree key yahan se lein: https://console.groq.com/keys');
+        return;
+    }
+
+    let chat = chats.find(c => c.id === currentChatId);
+    if (!chat) {
+        startNewChat();
+        chat = chats[0];
+    }
+
+    if (chat.messages.length === 0) {
+        chat.title = text.substring(0, 30) + (text.length > 30 ? '...' : '');
+        renderChatList();
+    }
+
+    // Add User Msg
+    chat.messages.push({ role: 'user', content: text });
+    userInput.value = '';
+    userInput.style.height = 'auto';
+    sendBtn.disabled = true;
+    welcomeScreen.style.display = 'none';
+    
+    messagesEl.innerHTML = '';
+    chat.messages.forEach((m, i) => messagesEl.appendChild(createMessageElement(m, i)));
+    scrollToBottom();
+    saveChats();
+
+    // Start AI Msg
+    isGenerating = true;
+    abortController = new AbortController();
+    
+    const aiWrapper = document.createElement('div');
+    aiWrapper.className = 'message-wrapper';
+    aiWrapper.innerHTML = `
+        <div class="avatar ai">✦</div>
+        <div class="message-content"></div>
+    `;
+    messagesEl.appendChild(aiWrapper);
+    scrollToBottom();
+    
+    const contentDiv = aiWrapper.querySelector('.message-content');
+    contentDiv.innerHTML = '<span class="cursor"></span>';
+
+    let fullResponse = '';
 
     try {
-      // Gemini history format
-      const history = chat.messages.filter((m, i) => i < chat.messages.length - 1);
-      const geminiContents = history.map(m => ({
-        role: m.role === 'user' ? 'user' : 'model',
-        parts: [{ text: m.content }]
-      }));
+        const history = chat.messages.map(m => ({ role: m.role, content: m.content }));
+        history.unshift({ role: 'system', content: SYSTEM_PROMPT });
 
-      const bodyData = {
-        contents: geminiContents,
-        generationConfig: {
-          temperature: CFG.TEMPERATURE,
-          maxOutputTokens: CFG.MAX_TOKENS
+        const res = await fetch(API_ENDPOINT, {
+            method: 'POST',
+            signal: abortController.signal,
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${GROQ_API_KEY}`
+            },
+            body: JSON.stringify({
+                model: MODEL_NAME,
+                messages: history,
+                stream: true,
+                temperature: 0.7
+            })
+        });
+
+        if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error?.message || `HTTP ${res.status}`);
         }
-      };
-      
-      if (CFG.SYSTEM_PROMPT) {
-         bodyData.systemInstruction = { parts: [{ text: CFG.SYSTEM_PROMPT }] };
-      }
 
-      // ✅ Sahi authentication header Gemini ke liye
-      const res = await fetch(`${GEMINI_ENDPOINT}?alt=sse`, {
-        method: 'POST',
-        signal: abortController.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': GEMINI_API_KEY
-        },
-        body: JSON.stringify(bodyData)
-      });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
 
-      if(!res.ok) {
-        let detail = '';
-        try { detail = await res.text(); } catch(e){}
-        throw new Error(`HTTP ${res.status} — ${detail.slice(0, 200)}`);
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      full = ''; paint();
-
-      while(true){
-        const { done, value } = await reader.read();
-        if(done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for(const raw of lines){
-          const line = raw.trim();
-          if(!line || !line.startsWith('data:')) continue;
-          const data = line.slice(5).trim();
-          if(!data || data === '[DONE]') continue;
-          try{
-            const json = JSON.parse(data);
-            const delta = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            if(delta){ full += delta; paint(); }
-          }catch(e){}
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || '';
+            
+            for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed || !trimmed.startsWith('data:')) continue;
+                const data = trimmed.slice(5).trim();
+                if (data === '[DONE]') break;
+                
+                try {
+                    const json = JSON.parse(data);
+                    const delta = json.choices?.[0]?.delta?.content || '';
+                    if (delta) {
+                        fullResponse += delta;
+                        contentDiv.innerHTML = marked.parse(fullResponse) + '<span class="cursor"></span>';
+                        scrollToBottom();
+                    }
+                } catch (e) {}
+            }
         }
-      }
+        
+        contentDiv.innerHTML = marked.parse(fullResponse);
+        contentDiv.querySelectorAll('pre code').forEach(block => hljs.highlightElement(block));
+        chat.messages.push({ role: 'assistant', content: fullResponse });
+        saveChats();
 
-      aiMsg.content = full;
-      bubble.innerHTML = renderMarkdown(full);
-      if(actions) actions.style.display = '';
-
-    } catch(err) {
-      if(err.name === 'AbortError') {
-        aiMsg.content = full + '\n\n_⏹ Stopped._';
-        bubble.innerHTML = renderMarkdown(aiMsg.content);
-      } else {
-        aiMsg.content = '⚠️ **Error:** ' + (err.message || 'Request failed');
-        bubble.innerHTML = renderMarkdown(aiMsg.content);
-      }
+    } catch (err) {
+        if (err.name !== 'AbortError') {
+            contentDiv.innerHTML = `<div style="color:#ff5555; padding:10px; background:rgba(255,0,0,0.1); border-radius:8px;">⚠️ <b>Error:</b> ${err.message}</div>`;
+        }
     } finally {
-      isStreaming = false;
-      abortController = null;
-      setSendState(false);
-      saveChats();
-      scrollToBottom();
-      promptEl.focus();
+        isGenerating = false;
+        abortController = null;
+        scrollToBottom();
     }
-  }
+}
 
-  async function regenerate(index){
-    if(isStreaming) return;
-    const chat = currentChat(); if(!chat) return;
-    chat.messages = chat.messages.slice(0, index);
-    saveChats(); renderMessages();
-    await streamResponse(chat);
-  }
+/* ============================================================
+   INIT
+============================================================ */
+function init() {
+    const savedTheme = localStorage.getItem('nexus_theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    $('themeBtn').innerText = savedTheme === 'dark' ? '☀️' : '🌙';
 
-  function setSendState(active){
-    if(active){ sendBtn.classList.add('stop'); sendBtn.innerHTML = '■'; sendBtn.title = 'Stop'; }
-    else { sendBtn.classList.remove('stop'); sendBtn.innerHTML = '↑'; sendBtn.title = 'Send'; }
-  }
-  function autoResize(){ promptEl.style.height = 'auto'; promptEl.style.height = Math.min(promptEl.scrollHeight, 200) + 'px'; }
-  function bindSuggestions(){ document.querySelectorAll('.suggestion').forEach(btn => { btn.onclick = () => { promptEl.value = btn.dataset.prompt; autoResize(); sendMessage(); }; }); }
+    if (chats.length === 0) {
+        startNewChat();
+    } else {
+        if (!currentChatId || !chats.find(c => c.id === currentChatId)) {
+            currentChatId = chats[0].id;
+        }
+        renderChatList();
+        renderMessages();
+    }
+}
 
-  async function loadModels(){
-    const fallback = [{ id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' }];
-    modelSelect.innerHTML = '';
-    fallback.forEach(m => {
-      const opt = document.createElement('option'); opt.value = m.id; opt.textContent = m.name; modelSelect.appendChild(opt);
-    });
-  }
-
-  async function checkConnection(){
-    const dot = document.querySelector('.status-dot'); if(!dot) return;
-    dot.className = 'status-dot online'; connText.textContent = 'Gemini Connected';
-  }
-
-  function setupVoice(){
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if(!SR){ voiceBtn.style.display = 'none'; return; }
-    recognition = new SR(); recognition.lang = 'hi-IN'; recognition.interimResults = false;
-    recognition.onresult = (e) => { const text = e.results[0][0].transcript; promptEl.value = (promptEl.value + ' ' + text).trim(); autoResize(); promptEl.focus(); };
-    voiceBtn.onclick = () => { try{ recognition.start(); }catch(e){} };
-  }
-
-  function setupEvents(){
-    form.addEventListener('submit', (e) => { e.preventDefault(); if(isStreaming){ if(abortController) abortController.abort(); return; } sendMessage(); });
-    promptEl.addEventListener('input', autoResize);
-    promptEl.addEventListener('keydown', (e) => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); if(!isStreaming) sendMessage(); } });
-    themeBtn.onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-    menuBtn.onclick = openSidebar;
-    newChatBtn.onclick = () => { if(isStreaming) return toast('Pehle response rokho'); createChat(); closeSidebar(); promptEl.focus(); };
-  }
-
-  async function init(){
-    loadChats(); applyTheme(localStorage.getItem(STORAGE_THEME) || 'dark');
-    setupEvents(); setupVoice(); await loadMarkdownLibs();
-    await Promise.all([loadModels(), checkConnection()]);
-    if(!chats.length) createChat();
-    else { if(!currentId || !chats.find(c => c.id === currentId)){ currentId = chats[0].id; } renderHistory(); renderMessages(); }
-    autoResize(); promptEl.focus();
-  }
-
-  document.addEventListener('DOMContentLoaded', init);
-})();
+document.addEventListener('DOMContentLoaded', init);
