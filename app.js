@@ -2,35 +2,11 @@
   'use strict';
 
   /* ============================================================
-     SMART MULTI-PROVIDER SYSTEM
-     1. Groq (Fastest)
-     2. Google Gemini (Yeh aapki nayi key hai)
-     3. OpenRouter (Backup)
+     SIRF GEMINI API KEY (Baaki keys invalid hain)
   ============================================================ */
-  const PROVIDERS = [
-    {
-      type: 'groq',
-      name: 'Groq',
-      endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-      apiKey: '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',
-      model: 'llama-3.1-8b-instant'
-    },
-    {
-      type: 'gemini',
-      name: 'Google Gemini',
-      // Gemini ka URL aur model ID format thoda alag hota hai
-      endpoint: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:streamGenerateContent',
-      apiKey: 'AQ.Ab8RN6IiM56v6rYaDx8iBl0vpC4WARo_Hg4p_z7i4NCVUDBEUw',
-      model: 'gemini-1.5-flash'
-    },
-    {
-      type: 'openrouter',
-      name: 'OpenRouter',
-      endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-      apiKey: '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',
-      model: 'meta-llama/llama-3.3-70b-instruct:free'
-    }
-  ];
+  const GEMINI_API_KEY = 'AQ.Ab8RN6IiM56v6rYaDx8iBl0vpC4WARo_Hg4p_z7i4NCVUDBEUw';
+  const GEMINI_MODEL = 'gemini-1.5-flash';
+  const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent`;
 
   const CFG = {
     TEMPERATURE: 0.7,
@@ -215,160 +191,89 @@
       bubble.innerHTML = renderMarkdown(full) + '<span class="cursor"></span>';
       scrollToBottom();
     };
+    bubble.innerHTML = `<em>Connecting to Gemini...</em>`;
 
-    let success = false;
-    let lastError = null;
+    try {
+      // Gemini history format
+      const history = chat.messages.filter((m, i) => i < chat.messages.length - 1);
+      const geminiContents = history.map(m => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.content }]
+      }));
 
-    // History prepare karein
-    const history = chat.messages.filter((m, i) => i < chat.messages.length - 1);
-    const messagesPayload = [
-      ...(CFG.SYSTEM_PROMPT ? [{ role:'system', content: CFG.SYSTEM_PROMPT }] : []),
-      ...history
-    ];
-
-    // Loop through all Providers (Groq -> Gemini -> OpenRouter)
-    for (let i = 0; i < PROVIDERS.length; i++) {
-      const p = PROVIDERS[i];
-      try {
-        bubble.innerHTML = `<em>Connecting to ${p.name}...</em>`;
-        
-        let res;
-        let geminiBuffer = '';
-
-        // 🟢 SPECIAL HANDLING FOR GOOGLE GEMINI
-        if (p.type === 'gemini') {
-          // Gemini ko history thodi alag format mein chahiye hoti hai
-          const geminiContents = history.map(m => ({
-            role: m.role === 'user' ? 'user' : 'model',
-            parts: [{ text: m.content }]
-          }));
-
-          const bodyData = {
-            contents: geminiContents,
-            generationConfig: {
-              temperature: CFG.TEMPERATURE,
-              maxOutputTokens: CFG.MAX_TOKENS
-            }
-          };
-          
-          if (CFG.SYSTEM_PROMPT) {
-             bodyData.systemInstruction = { parts: [{ text: CFG.SYSTEM_PROMPT }] };
-          }
-
-          // Gemini streaming API call
-          res = await fetch(`${p.endpoint}?alt=sse&key=${p.apiKey}`, {
-            method: 'POST',
-            signal: abortController.signal,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(bodyData)
-          });
-
-          if(!res.ok) throw new Error(`HTTP ${res.status}`);
-          
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
-          full = ''; paint();
-
-          while(true){
-            const { done, value } = await reader.read();
-            if(done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-            for(const raw of lines){
-              const line = raw.trim();
-              if(!line || !line.startsWith('data:')) continue;
-              const data = line.slice(5).trim();
-              if(!data) continue;
-              try{
-                const json = JSON.parse(data);
-                const delta = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                if(delta){ full += delta; paint(); }
-              }catch(e){}
-            }
-          }
-        } 
-        // 🔵 STANDARD OPENAI-COMPATIBLE HANDLING (Groq & OpenRouter)
-        else {
-          res = await fetch(p.endpoint, {
-            method: 'POST',
-            signal: abortController.signal,
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${p.apiKey}`,
-              'HTTP-Referer': location.origin,
-              'X-Title': 'NEXUS AI'
-            },
-            body: JSON.stringify({
-              model: p.model,
-              messages: messagesPayload,
-              temperature: CFG.TEMPERATURE,
-              max_tokens: CFG.MAX_TOKENS,
-              stream: true
-            })
-          });
-
-          if(!res.ok){
-            let detail = '';
-            try{ detail = await res.text(); }catch(e){}
-            throw new Error(`HTTP ${res.status} — ${(detail || res.statusText).slice(0,100)}`);
-          }
-
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
-          full = ''; paint();
-
-          while(true){
-            const { done, value } = await reader.read();
-            if(done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-            for(const raw of lines){
-              const line = raw.trim();
-              if(!line || !line.startsWith('data:')) continue;
-              const data = line.slice(5).trim();
-              if(data === '[DONE]') break;
-              try{
-                const json = JSON.parse(data);
-                const delta = json.choices?.[0]?.delta?.content ?? '';
-                if(delta){ full += delta; paint(); }
-              }catch(e){}
-            }
-          }
+      const bodyData = {
+        contents: geminiContents,
+        generationConfig: {
+          temperature: CFG.TEMPERATURE,
+          maxOutputTokens: CFG.MAX_TOKENS
         }
-
-        success = true;
-        aiMsg.content = full;
-        bubble.innerHTML = renderMarkdown(full);
-        if(actions) actions.style.display = '';
-        break; // Agar yahan tak pahunche, matlab kaam ho gaya! Loop break karein.
-
-      } catch(err) {
-        if(err.name === 'AbortError') {
-          aiMsg.content = full + '\n\n_⏹ Stopped._';
-          bubble.innerHTML = renderMarkdown(aiMsg.content);
-          success = true; break;
-        }
-        lastError = err;
-        console.warn(`Provider ${p.name} failed:`, err.message);
-        // Error aaya -> Loop agle provider par jayega
+      };
+      
+      if (CFG.SYSTEM_PROMPT) {
+         bodyData.systemInstruction = { parts: [{ text: CFG.SYSTEM_PROMPT }] };
       }
-    }
 
-    if(!success && lastError) {
-      aiMsg.content = '⚠️ **All AI providers failed.**\n\nError: ' + lastError.message;
-      bubble.innerHTML = renderMarkdown(aiMsg.content);
-    }
+      // ✅ Sahi authentication header Gemini ke liye
+      const res = await fetch(`${GEMINI_ENDPOINT}?alt=sse`, {
+        method: 'POST',
+        signal: abortController.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': GEMINI_API_KEY
+        },
+        body: JSON.stringify(bodyData)
+      });
 
-    isStreaming = false;
-    abortController = null;
-    setSendState(false);
-    saveChats();
-    scrollToBottom();
-    promptEl.focus();
+      if(!res.ok) {
+        let detail = '';
+        try { detail = await res.text(); } catch(e){}
+        throw new Error(`HTTP ${res.status} — ${detail.slice(0, 200)}`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      full = ''; paint();
+
+      while(true){
+        const { done, value } = await reader.read();
+        if(done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for(const raw of lines){
+          const line = raw.trim();
+          if(!line || !line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if(!data || data === '[DONE]') continue;
+          try{
+            const json = JSON.parse(data);
+            const delta = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            if(delta){ full += delta; paint(); }
+          }catch(e){}
+        }
+      }
+
+      aiMsg.content = full;
+      bubble.innerHTML = renderMarkdown(full);
+      if(actions) actions.style.display = '';
+
+    } catch(err) {
+      if(err.name === 'AbortError') {
+        aiMsg.content = full + '\n\n_⏹ Stopped._';
+        bubble.innerHTML = renderMarkdown(aiMsg.content);
+      } else {
+        aiMsg.content = '⚠️ **Error:** ' + (err.message || 'Request failed');
+        bubble.innerHTML = renderMarkdown(aiMsg.content);
+      }
+    } finally {
+      isStreaming = false;
+      abortController = null;
+      setSendState(false);
+      saveChats();
+      scrollToBottom();
+      promptEl.focus();
+    }
   }
 
   async function regenerate(index){
@@ -387,10 +292,7 @@
   function bindSuggestions(){ document.querySelectorAll('.suggestion').forEach(btn => { btn.onclick = () => { promptEl.value = btn.dataset.prompt; autoResize(); sendMessage(); }; }); }
 
   async function loadModels(){
-    const fallback = [
-      { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Auto-Switch (Recommended)' },
-      { id: 'llama-3.1-8b-instant', name: 'Llama 3.1 (Groq)' }
-    ];
+    const fallback = [{ id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' }];
     modelSelect.innerHTML = '';
     fallback.forEach(m => {
       const opt = document.createElement('option'); opt.value = m.id; opt.textContent = m.name; modelSelect.appendChild(opt);
@@ -399,7 +301,7 @@
 
   async function checkConnection(){
     const dot = document.querySelector('.status-dot'); if(!dot) return;
-    dot.className = 'status-dot online'; connText.textContent = '3 Providers Linked';
+    dot.className = 'status-dot online'; connText.textContent = 'Gemini Connected';
   }
 
   function setupVoice(){
