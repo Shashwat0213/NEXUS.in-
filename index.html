@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Switchboard</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--side:#f5f6f7;--soft:#eef0f2;--line:#dfe2e6;--text:#17191c;--dim:#6b7178;--code:#f6f7f8;--acc:#ff8a4c}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#1f2023;--side:#17181a;--soft:#2d2f33;--line:#3a3d42;--text:#ececee;--dim:#9a9fa6;--code:#141517}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#1f2023;--side:#17181a;--soft:#2d2f33;--line:#3a3d42;--text:#ececee;--dim:#9a9fa6;--code:#141517}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;height:100dvh}
+body{font:16px/1.65 system-ui,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);display:flex;overflow:hidden}
+button,select,textarea{font:inherit;color:inherit;background:transparent;border:0;border-radius:10px;padding:8px 11px}
+button,select{cursor:pointer}
+button:hover,select:hover{background:var(--soft)}
+option{background:var(--bg);color:var(--text)}
+:focus-visible{outline:2px solid var(--dim);outline-offset:1px}
+aside{width:260px;flex:none;background:var(--side);padding:12px 10px;display:flex;flex-direction:column;gap:8px;font-size:14px}
+#new{border:1px solid var(--line);text-align:left;font-weight:600}
+#list{flex:1;overflow:auto}
+.item{display:flex;border-radius:10px;margin-bottom:2px}
+.item.on,.item:hover{background:var(--soft)}
+.item button{text-align:left;background:none}
+.item .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.item button:last-child{color:var(--dim)}
+#system{border:1px solid var(--line);resize:none}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{display:flex;align-items:center;gap:4px;padding:8px 10px;font-size:14px}
+header select{min-width:0;font-weight:600}
+#model{max-width:320px;text-overflow:ellipsis;color:var(--dim);font-weight:400}
+#theme{margin-left:auto}
+#menu{display:none}
+#chat{flex:1;overflow:auto;padding:16px}
+.wrap{max-width:760px;margin:0 auto 24px}
+.user{width:fit-content;max-width:82%;margin-left:auto;background:var(--soft);padding:10px 16px;border-radius:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ai{overflow-wrap:anywhere;white-space:pre-wrap}
+.ai::before{content:"✦";display:block;color:var(--acc);font-size:20px;line-height:1.2;margin-bottom:6px}
+.ai pre{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:44px 14px 14px;overflow:auto;position:relative;white-space:pre;margin:10px 0}
+.ai code{font-family:Consolas,monospace;font-size:13.5px;background:var(--code);border-radius:5px;padding:1px 4px}
+.ai pre code{padding:0}
+.ai h3{font-size:18px;display:inline}
+.copy{position:absolute;top:6px;right:6px;font-size:12px;padding:3px 10px}
+.meta{font-size:12px;color:var(--dim);margin-top:8px;white-space:normal}
+.meta button{font-size:12px;padding:3px 9px;margin-left:4px}
+.err{color:#d9534f}
+.empty{text-align:center;margin-top:16vh}
+.empty h2{font-size:clamp(24px,5vw,32px);font-weight:600;margin-bottom:22px}
+.empty button{border:1px solid var(--line);border-radius:999px;margin:4px;font-size:14px;color:var(--dim)}
+footer{padding:0 12px calc(8px + env(safe-area-inset-bottom))}
+.box{max-width:760px;margin:0 auto;display:flex;align-items:flex-end;gap:8px;border:1px solid var(--line);border-radius:28px;padding:7px;background:var(--bg);box-shadow:0 4px 18px #0000001a}
+.box:focus-within{border-color:var(--dim)}
+#input{flex:1;resize:none;max-height:180px;outline:0;padding:8px 12px}
+#send,#send:hover{background:var(--text);color:var(--bg);border-radius:50%;width:40px;height:40px;padding:0;flex:none;font-size:20px}
+footer p{text-align:center;font-size:12px;color:var(--dim);margin-top:6px}
+@media(max-width:700px){
+aside{position:fixed;inset:0 auto 0 0;z-index:2;display:none;box-shadow:0 0 30px #0006}
+aside.open{display:flex}
+#menu{display:block}
+}
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root,:root[data-theme=dark]{color-scheme:dark;--bg:#120f24;--side:#0c0a1a;--soft:#241f42;--line:#393262;--text:#f3f0ff;--dim:#a69fcb;--code:#0a0816}
+:root[data-theme=light]{color-scheme:light;--bg:#f4f2ff;--side:#e9e5fb;--soft:#ddd7f7;--line:#c6bdee;--text:#1c1638;--dim:#635b8c;--code:#fff}
+body{font-family:Figtree,system-ui,sans-serif}
+main{background:radial-gradient(90% 55% at 50% 0%,color-mix(in srgb,var(--acc) 22%,transparent),transparent),var(--bg)}
+aside{background:var(--side);border-right:1px solid var(--line)}
+header{flex-wrap:wrap}
+#provider{display:none}
+#tabs{display:flex;background:var(--side);border:1px solid var(--line);border-radius:999px;padding:3px}
+#tabs button{border-radius:999px;padding:4px 12px;font-size:13px;color:var(--dim)}
+#tabs button.on{background:var(--acc);color:#120f24;font-weight:600}
+#model{order:5;width:100%;max-width:none;border:1px dashed var(--line);font-size:13px}
+@media(min-width:701px){#model{order:0;width:auto;max-width:300px}}
+.orb,.ai::before{content:"";display:block;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff,var(--acc) 30%,#6b3df5 68%,#1b1140);box-shadow:0 0 24px color-mix(in srgb,var(--acc) 65%,transparent)}
+.ai::before{width:24px;height:24px;margin-bottom:10px}
+.orb{width:120px;height:120px;margin:0 auto 26px;animation:breathe 4s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.07);box-shadow:0 0 70px color-mix(in srgb,var(--acc) 75%,transparent)}}
+.empty{margin-top:7vh}
+.empty h2,#new{font-family:'Bricolage Grotesque',system-ui,sans-serif}
+.empty h2{font-size:clamp(30px,7vw,46px);font-weight:800;line-height:1.15}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:520px;margin:0 auto}
+.cards button{border-radius:18px 18px 18px 4px;background:var(--soft);color:var(--text);text-align:left;padding:14px;margin:0;line-height:1.4}
+.cards button:hover{outline:2px solid var(--acc)}
+.user{background:linear-gradient(135deg,var(--acc),#c9b6ff);color:#120f24;border-radius:22px 22px 4px 22px;font-weight:500}
+.box{border:2px solid transparent;border-radius:22px;background:linear-gradient(var(--side),var(--side)) padding-box,conic-gradient(from var(--a),var(--line),var(--acc),#6b3df5,var(--line)) border-box}
+@property --a{syntax:"<angle>";inherits:false;initial-value:0deg}
+.busy .box{animation:spin 1.6s linear infinite}
+.busy .ai::before{animation:breathe 1s infinite}
+@keyframes spin{to{--a:360deg}}
+#send,#send:hover{background:var(--acc);color:#120f24;border-radius:14px}
+#new{background:var(--acc);color:#120f24;border:0;text-align:center}
+#new:hover{background:var(--acc);filter:brightness(1.1)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<aside id="side">
+  <button id="new">+ Nayi chat</button>
+  <div id="list"></div>
+  <textarea id="system" rows="3" placeholder="System prompt (optional): AI kaise jawab de"></textarea>
+  <button id="export">Chat download karein</button>
+</aside>
+<main>
+  <header>
+    <button id="menu" aria-label="Chats">☰</button>
+    <select id="provider" aria-label="Provider">
+      <option value="groq">Groq</option>
+      <option value="openrouter">OpenRouter</option>
+      <option value="gemini">Gemini</option>
+    </select>
+    <div id="tabs"></div>
+    <select id="model" aria-label="Model"></select>
+    <button id="theme" aria-label="Theme badlein">◐</button>
+  </header>
+  <div id="chat"></div>
+  <footer>
+    <div class="box">
+      <textarea id="input" rows="1" placeholder="Kuch bhi poochhiye"></textarea>
+      <button id="send" aria-label="Send ya stop">↑</button>
+    </div>
+    <p>AI galti kar sakta hai, zaroori baatein check karein.</p>
+  </footer>
+</main>
+<script>
+// PRIVATE FILE: is mein API keys hain. Public hosting/GitHub par upload na karein.
+const KEYS = {
+  groq: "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",
+  openrouter: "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",
+  gemini: "AQ.Ab8RN6JJNclM9d9JqbVRcvzU5axyGzhM-gFkTv5pKzu_WTuOTA"
+};
+const COLORS = {groq:"#ff8a4c", openrouter:"#b7a1ff", gemini:"#6cc4ff"};
+// Ye sirf backup hai; asli list provider se live aati hai
+const FALLBACK = {
+  groq:["llama-3.3-70b-versatile","openai/gpt-oss-120b","openai/gpt-oss-20b"],
+  openrouter:["openrouter/auto"],
+  gemini:["gemini-3.8-flash"]
+};
+const $ = id => document.getElementById(id);
+const store = {
+  get(k,d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catch{return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
+};
+let chats = store.get("chats",[]), current, controller = null;
+
+async function getJSON(url, headers){
+  const r = await fetch(url,{headers});
+  if(!r.ok) throw new Error("HTTP "+r.status);
+  return r.json();
+}
+
+async function loadModels(){
+  const p = $("provider").value;
+  document.documentElement.style.setProperty("--acc",COLORS[p]);
+  store.set("provider",p);
+  fill(p, FALLBACK[p]);
+  try{
+    let ids;
+    if(p==="gemini"){
+      const d = await getJSON("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{"x-goog-api-key":KEYS.gemini});
+      ids = d.models.filter(m=>m.supportedGenerationMethods?.includes("generateContent"))
+        .map(m=>m.name.replace("models/",""))
+        .filter(n=>!/tts|image|embedding|audio|live/.test(n));
+    }else{
+      const base = p==="groq" ? "https://api.groq.com/openai/v1" : "https://openrouter.ai/api/v1";
+      const d = await getJSON(base+"/models",{Authorization:"Bearer "+KEYS[p]});
+      ids = d.data.map(m=>m.id).filter(n=>!/whisper|tts|guard|orpheus/.test(n)).sort();
+    }
+    if($("provider").value===p && ids.length) fill(p,ids);
+  }catch(e){console.warn("Model list load nahi hui:",e.message)}
+}
+function fill(p,ids){
+  $("model").replaceChildren(...ids.map(i=>new Option(i,i)));
+  const saved = store.get("model-"+p);
+  const pick = ids.includes(saved) ? saved : FALLBACK[p].find(i=>ids.includes(i));
+  if(pick) $("model").value = pick;
+}
+
+// Safe markdown: pehle escape, phir format
+function md(t){
+  const esc = s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  return t.split("```").map((part,i)=>{
+    if(i%2) return "<pre><button class='copy'>Copy</button><code>"+esc(part.replace(/^[\w+-]*\n/,""))+"</code></pre>";
+    return esc(part)
+      .replace(/`([^`\n]+)`/g,"<code>$1</code>")
+      .replace(/\*\*([^*\n]+)\*\*/g,"<b>$1</b>")
+      .replace(/^#{1,4} (.*)$/gm,"<h3>$1</h3>")
+      .replace(/^(\s*)[-*] /gm,"$1• ");
+  }).join("");
+}
+
+function el(cls,text){const d=document.createElement("div");d.className=cls;if(text!=null)d.textContent=text;return d}
+
+function render(){
+  $("list").replaceChildren(...chats.map(c=>{
+    const row = el("item"+(c===current?" on":""));
+    const t = document.createElement("button"), x = document.createElement("button");
+    t.className="t"; t.textContent=c.title; x.textContent="✕"; x.ariaLabel="Delete chat";
+    t.onclick=()=>{if(controller)return;current=c;$("side").classList.remove("open");render()};
+    x.onclick=()=>{if(controller)return;chats=chats.filter(a=>a!==c);if(c===current)current=chats[0]||blank();save();render()};
+    row.append(t,x); return row;
+  }));
+  $("chat").replaceChildren();
+  if(!current.messages.length){
+    const e = el("wrap empty");
+    e.innerHTML="<div class='orb'></div><h2>Boliye, aaj kya banayein?</h2>";
+    const cards=el("cards");
+    ["Python mein to-do app banao","Is hafte ka study plan banao","Website ke liye 5 ideas do","Ek mazedaar kahani sunao"].forEach(s=>{
+      const b=document.createElement("button");b.textContent=s;
+      b.onclick=()=>{$("input").value=s;send()};cards.append(b);
+    });
+    e.append(cards);
+    $("chat").append(e);
+  }
+  current.messages.forEach((m,i)=>bubble(m,i===current.messages.length-1));
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+function bubble(m,last){
+  const w = el("wrap"), body = el(m.role==="user"?"user":"ai");
+  if(m.role==="user") body.textContent=m.content; else body.innerHTML=md(m.content);
+  w.append(body);
+  if(m.role==="assistant" && m.model){
+    const meta = el("meta",m.model);
+    const add=(label,fn)=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>fn(b);meta.append(b)};
+    add("Copy",b=>copy(m.content,b));
+    if(last) add("Dobara",()=>{if(controller)return;current.messages.pop();reply()});
+    w.append(meta);
+  }
+  $("chat").append(w);
+  return body;
+}
+function copy(t,b){navigator.clipboard.writeText(t).then(()=>b.textContent="Copied",()=>b.textContent="Copy nahi hua")}
+$("chat").addEventListener("click",e=>{if(e.target.className==="copy")copy(e.target.nextSibling.textContent,e.target)});
+
+function blank(){const c={title:"Nayi chat",messages:[]};chats.unshift(c);return c}
+function save(){store.set("chats",chats.slice(0,30))}
+
+async function reply(){
+  const p=$("provider").value, model=$("model").value, chat=current;
+  const sys=$("system").value.trim();
+  const msgs=chat.messages.filter(m=>m.content).map(({role,content})=>({role,content}));
+  controller = new AbortController(); document.body.classList.add("busy"); $("send").textContent="■";
+  render();
+  const out={role:"assistant",content:"",model:p+" / "+model};
+  const body=bubble({role:"assistant",content:""});
+  body.textContent="Soch raha hoon...";
+  let url, headers={"Content-Type":"application/json"}, payload;
+  if(p==="gemini"){
+    url=`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+    headers["x-goog-api-key"]=KEYS.gemini;
+    payload={contents:msgs.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}))};
+    if(sys) payload.systemInstruction={parts:[{text:sys}]};
+  }else{
+    url=(p==="groq"?"https://api.groq.com/openai/v1":"https://openrouter.ai/api/v1")+"/chat/completions";
+    headers.Authorization="Bearer "+KEYS[p];
+    payload={model,stream:true,messages:sys?[{role:"system",content:sys},...msgs]:msgs};
+  }
+  let error="";
+  try{
+    const res=await fetch(url,{method:"POST",headers,body:JSON.stringify(payload),signal:controller.signal});
+    if(!res.ok){const d=await res.json().catch(()=>({}));throw new Error(d.error?.message||"HTTP "+res.status)}
+    const reader=res.body.getReader(), dec=new TextDecoder();
+    let buf="";
+    for(;;){
+      const {done,value}=await reader.read();
+      buf+=done?"\n":dec.decode(value,{stream:true});
+      const lines=buf.split("\n"); buf=lines.pop();
+      for(const line of lines){
+        if(!line.startsWith("data:")) continue;
+        const s=line.slice(5).trim();
+        if(s==="[DONE]") continue;
+        const d=JSON.parse(s);
+        if(d.error) throw new Error(d.error.message);
+        out.content+=p==="gemini"
+          ? (d.candidates?.[0]?.content?.parts||[]).filter(x=>!x.thought).map(x=>x.text||"").join("")
+          : d.choices?.[0]?.delta?.content||"";
+      }
+      if(out.content){
+        const c=$("chat"), atEnd=c.scrollHeight-c.scrollTop-c.clientHeight<80;
+        body.innerHTML=md(out.content);
+        if(atEnd)c.scrollTop=c.scrollHeight;
+      }
+      if(done)break;
+    }
+    if(!out.content) error="Khali jawab aaya. Doosra model try karein.";
+  }catch(e){ if(e.name!=="AbortError") error=e.message; }
+  controller=null; document.body.classList.remove("busy"); $("send").textContent="↑";
+  if(out.content) chat.messages.push(out);
+  save(); render();
+  if(error){
+    const w=el("wrap err","Error: "+error+" (model ya key check karein)");
+    const b=document.createElement("button");b.textContent="Dobara try";
+    b.onclick=()=>{if(controller)return;if(chat.messages.at(-1)===out)chat.messages.pop();reply()};
+    w.append(" ",b);$("chat").append(w);$("chat").scrollTop=$("chat").scrollHeight;
+  }
+}
+
+function send(){
+  const text=$("input").value.trim();
+  if(!text||controller)return;
+  if(!current.messages.length) current.title=text.slice(0,40);
+  current.messages.push({role:"user",content:text});
+  $("input").value=""; $("input").style.height="auto";
+  save(); reply();
+}
+
+$("send").onclick=()=>controller?controller.abort():send();
+$("input").addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&matchMedia("(pointer:fine)").matches){e.preventDefault();send()}
+});
+$("input").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=e.target.scrollHeight+2+"px"});
+$("new").onclick=()=>{if(controller)return;current=chats.find(c=>!c.messages.length)||blank();$("side").classList.remove("open");render()};
+$("menu").onclick=()=>$("side").classList.toggle("open");
+$("chat").addEventListener("pointerdown",()=>$("side").classList.remove("open"));
+$("export").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([current.messages.map(m=>m.role+": "+m.content).join("\n\n")],{type:"text/plain"}));
+  a.download="chat.txt";a.click();
+};
+const theme=store.get("theme");
+if(theme)document.documentElement.dataset.theme=theme;
+$("theme").onclick=()=>{
+  const r=document.documentElement;
+  const dark=r.dataset.theme!=="light";
+  r.dataset.theme=dark?"light":"dark"; store.set("theme",r.dataset.theme);
+};
+$("system").value=store.get("system","");
+$("system").oninput=e=>store.set("system",e.target.value);
+$("provider").value=store.get("provider","groq");
+$("provider").onchange=loadModels;
+function tabs(){
+  $("tabs").replaceChildren(...[...$("provider").options].map(o=>{
+    const b=document.createElement("button");
+    b.textContent=o.text; b.className=o.value===$("provider").value?"on":"";
+    b.onclick=()=>{if(controller)return;$("provider").value=o.value;loadModels();tabs()};
+    return b;
+  }));
+}
+tabs();
+$("model").onchange=e=>store.set("model-"+$("provider").value,e.target.value);
+current=chats[0]||blank();
+render(); loadModels();
+</script>
+</body>
+</html>
